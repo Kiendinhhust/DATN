@@ -1,0 +1,17 @@
+# HTTP client (async)
+httpx==0.28.1
+
+# System info
+psutil==6.1.1
+
+# Version comparison (CVE Engine client-side pre-filter)
+packaging==24.2
+
+# Configuration
+python-dotenv==1.0.1
+
+# Packaging to binary
+pyinstaller==6.11.1
+
+# Scheduling (heartbeat loop)
+schedule==1.2.2

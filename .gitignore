@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.env
+*.env
+!*.env.example
+!*.env.local
+
+# Alembic
+alembic/versions/*.py
+
+# PyInstaller
+dist/
+build/
+*.spec.bak
+
+# Node.js
+node_modules/
+.next/
+out/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/settings.json
+.idea/
+
+# Logs
+*.log
+
+# Agent backup files
+*.bak
+
+# Secrets
+*.pem
+*.key
+agent/.venv-agent/
