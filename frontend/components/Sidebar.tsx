@@ -5,7 +5,6 @@ import {
   Shield,
   Monitor,
   ScanLine,
-  AlertTriangle,
   Wrench,
   FileText,
   LogOut,
@@ -14,9 +13,8 @@ import Cookies from "js-cookie";
 import { clsx } from "clsx";
 
 const navItems = [
-  { href: "/agents",      label: "Agents",      icon: Monitor },
+  { href: "/agents",      label: "Agents",       icon: Monitor },
   { href: "/scans",       label: "Scan Results", icon: ScanLine },
-  { href: "/alerts",      label: "Alerts",       icon: AlertTriangle },
   { href: "/remediation", label: "Remediation",  icon: Wrench },
   { href: "/audit",       label: "Audit Logs",   icon: FileText },
 ];

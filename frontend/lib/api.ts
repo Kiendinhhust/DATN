@@ -46,6 +46,39 @@ export interface Agent {
   created_at: string;
 }
 
+/** CIS Benchmark policy — drives SCA Engine matching and 1-Click Fix */
+export interface Policy {
+  policy_id: string;
+  name: string;
+  description: string | null;
+  os_target: string;
+  config_file_path: string | null;
+  regex_pattern: string;
+  remediation_cmd: string | null;
+  is_active: boolean;
+}
+
+/** Per-agent aggregated statistics — used by Agent-centric overview (Level 1) */
+export interface AgentScanSummary {
+  agent_id: string;
+  hostname: string;
+  ip_address: string;
+  os_type: string;
+  agent_status: "Online" | "Offline" | "Revoked";
+  total_results: number;
+  fail_count: number;
+  pass_count: number;
+  last_scan: string | null;
+}
+
+/** One scan session = all results in the same 5-minute bucket — Level 2 */
+export interface ScanSession {
+  session_time: string;   // ISO datetime (5-minute bucket)
+  total: number;
+  fail_count: number;
+  pass_count: number;
+}
+
 export interface ScanResult {
   result_id: string;
   agent_id: string;
@@ -111,9 +144,19 @@ export const agentsApi = {
 };
 
 export const scansApi = {
+  /** Level 1 — one row per agent with aggregated fail/pass counts */
+  agentSummary: () =>
+    api.get<AgentScanSummary[]>("/api/v1/scans/summary"),
+
+  /** Level 2 — 5-minute-bucketed scan sessions for one agent */
+  sessions: (agent_id: string, scan_type?: string) =>
+    api.get<ScanSession[]>("/api/v1/scans/sessions", {
+      params: { agent_id, ...(scan_type && { scan_type }) },
+    }),
+
   results: (params?: Record<string, string | number>) =>
     api.get<ScanResult[]>("/api/v1/scans/results", { params }),
-  policies: () => api.get("/api/v1/scans/policies"),
+  policies: () => api.get<Policy[]>("/api/v1/scans/policies"),
   cveDatabase: (software?: string) =>
     api.get("/api/v1/scans/cve-database", { params: software ? { software } : {} }),
 };

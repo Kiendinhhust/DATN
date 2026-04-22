@@ -38,6 +38,37 @@ class CVEScanRequest(BaseModel):
     installed_software: List[InstalledSoftware] = Field(..., min_length=1)
 
 
+# ── Agent-centric summary (for grouped dashboard view) ────────────────────────
+class AgentScanSummary(BaseModel):
+    """
+    Per-agent aggregated scan statistics for the Agent-centric overview.
+    Returned by GET /scans/summary — one row per registered agent.
+    """
+
+    agent_id: uuid.UUID
+    hostname: str
+    ip_address: str
+    os_type: str
+    agent_status: str = Field(description="Online | Offline | Revoked")
+    total_results: int
+    fail_count: int
+    pass_count: int
+    last_scan: Optional[datetime] = None
+
+
+# ── Scan session (time-bucketed group of results) ──────────────────────────────
+class ScanSession(BaseModel):
+    """
+    A logical scan session = all results produced within the same 5-minute window.
+    Used in GET /scans/sessions?agent_id=... to show the scan history timeline.
+    """
+
+    session_time: datetime   # floor(epoch/300)*300 bucket — closest 5-minute mark
+    total: int
+    fail_count: int
+    pass_count: int
+
+
 # ── Shared result output ───────────────────────────────────────────────────────
 class ScanResultOut(BaseModel):
     """
@@ -77,6 +108,7 @@ class PolicyOut(BaseModel):
     os_target: str
     config_file_path: Optional[str]
     regex_pattern: str
+    remediation_cmd: Optional[str] = None   # ← exposed for Info popover in Dashboard
     is_active: bool
     created_at: datetime
 

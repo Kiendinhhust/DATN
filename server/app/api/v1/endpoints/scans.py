@@ -16,7 +16,7 @@ import uuid
 from typing import Annotated, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -27,11 +27,13 @@ from app.models.cve import CVEEntry
 from app.models.policy import Policy
 from app.models.scan_result import ScanResult
 from app.schemas.scan import (
+    AgentScanSummary,
     CVEScanRequest,
     CVEOut,
     PolicyOut,
     SCAScanRequest,
     ScanResultOut,
+    ScanSession,
     ScanSubmitResponse,
 )
 from app.services.cve_engine import run_cve_engine
@@ -70,6 +72,110 @@ async def submit_cve(
     if str(body.agent_id) != agent_id:
         raise HTTPException(status_code=403, detail="Token/agent_id mismatch")
     return await run_cve_engine(body, db)
+
+
+# ── Agent-centric summary (admin) ─────────────────────────────────────────────
+@router.get("/summary", response_model=List[AgentScanSummary])
+async def agent_scan_summary(
+    admin=Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> List[AgentScanSummary]:
+    """
+    Returns one row per agent with aggregated scan statistics.
+    Used by the Agent-centric overview (Level 1) in the Dashboard.
+    Single query with GROUP BY — no N+1.
+    """
+    stmt = (
+        select(
+            Agent.agent_id,
+            Agent.hostname,
+            Agent.ip_address,
+            Agent.os_type,
+            Agent.status.label("agent_status"),
+            func.count(ScanResult.result_id).label("total_results"),
+            func.sum(
+                case((ScanResult.status == "FAIL", 1), else_=0)
+            ).label("fail_count"),
+            func.sum(
+                case((ScanResult.status == "PASS", 1), else_=0)
+            ).label("pass_count"),
+            func.max(ScanResult.scan_date).label("last_scan"),
+        )
+        .outerjoin(ScanResult, ScanResult.agent_id == Agent.agent_id)
+        .group_by(
+            Agent.agent_id,
+            Agent.hostname,
+            Agent.ip_address,
+            Agent.os_type,
+            Agent.status,
+        )
+        .order_by(
+            func.sum(case((ScanResult.status == "FAIL", 1), else_=0)).desc().nullslast()
+        )
+    )
+    rows = (await db.execute(stmt)).all()
+    return [
+        AgentScanSummary(
+            agent_id=r.agent_id,
+            hostname=r.hostname,
+            ip_address=r.ip_address,
+            os_type=r.os_type,
+            agent_status=r.agent_status,
+            total_results=r.total_results or 0,
+            fail_count=int(r.fail_count or 0),
+            pass_count=int(r.pass_count or 0),
+            last_scan=r.last_scan,
+        )
+        for r in rows
+    ]
+
+
+# ── Scan sessions per agent (admin) ────────────────────────────────────────────
+@router.get("/sessions", response_model=List[ScanSession])
+async def scan_sessions(
+    admin=Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+    agent_id: uuid.UUID = Query(...),
+    scan_type: Optional[Literal["SCA", "CVE"]] = None,
+) -> List[ScanSession]:
+    """
+    Returns time-bucketed scan sessions for one agent.
+    Each session = all results within the same 5-minute window.
+    Used by the Session History view (Level 2) in the Dashboard.
+    """
+    # 5-minute bucket: floor(epoch/300)*300 seconds since Unix epoch
+    bucket = func.to_timestamp(
+        func.floor(func.extract("epoch", ScanResult.scan_date) / 300) * 300
+    ).label("session_time")
+
+    stmt = (
+        select(
+            bucket,
+            func.count(ScanResult.result_id).label("total"),
+            func.sum(
+                case((ScanResult.status == "FAIL", 1), else_=0)
+            ).label("fail_count"),
+            func.sum(
+                case((ScanResult.status == "PASS", 1), else_=0)
+            ).label("pass_count"),
+        )
+        .where(ScanResult.agent_id == agent_id)
+        .group_by("session_time")
+        .order_by(func.min(ScanResult.scan_date).desc())
+    )
+    if scan_type:
+        stmt = stmt.where(ScanResult.scan_type == scan_type)
+
+    rows = (await db.execute(stmt)).all()
+    return [
+        ScanSession(
+            session_time=r.session_time,
+            total=r.total,
+            fail_count=int(r.fail_count or 0),
+            pass_count=int(r.pass_count or 0),
+        )
+        for r in rows
+    ]
 
 
 # ── Query results (admin) ──────────────────────────────────────────────────────

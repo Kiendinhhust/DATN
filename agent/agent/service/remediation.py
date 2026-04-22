@@ -48,7 +48,7 @@ def _backup_sshd_config() -> Optional[str]:
     candidates = (
         ["/etc/ssh/sshd_config", "/etc/sudoers"]
         if platform.system() != "Windows"
-        else ["C:\\Windows\\System32\\drivers\\etc\\hosts"]
+        else ["C:\\Windows\\System32\\drivers\\etc\\hosts"] 
     )
     for src in candidates:
         src_path = Path(src)

@@ -126,13 +126,47 @@ def enroll() -> str:
 
 
 def _persist_token(token: str) -> None:
-    """Write AGENT_TOKEN to agent.env file (append/update)."""
-    lines: list[str] = []
-    if _ENV_FILE.exists():
-        lines = _ENV_FILE.read_text().splitlines()
+    """
+    Write AGENT_TOKEN to agent.env file (append/update).
 
-    new_lines = [l for l in lines if not l.startswith("AGENT_TOKEN=")]
-    new_lines.append(f"AGENT_TOKEN={token}")
+    Critical for avoiding duplicate Agent records: if this write fails,
+    the next startup will re-enroll with a fresh token, creating a new
+    or orphaned record in the agents table even though the UUID is the same.
 
-    _ENV_FILE.write_text("\n".join(new_lines) + "\n")
-    logger.debug("Token persisted to %s", _ENV_FILE)
+    Priority for finding env file location (same logic as config._find_env_file):
+      1. Same directory as binary (PyInstaller one-file: sys.executable parent)
+      2. Source root directory (agent/agent.env when running from source)
+      3. Current working directory (CWD fallback)
+    """
+    # Always log where we are trying to write so failures are diagnosable
+    logger.info("[ENROLL] Persisting token to: %s", _ENV_FILE)
+
+    try:
+        lines: list[str] = []
+        if _ENV_FILE.exists():
+            lines = _ENV_FILE.read_text(encoding="utf-8").splitlines()
+
+        # Replace existing AGENT_TOKEN line (idempotent update)
+        new_lines = [ln for ln in lines if not ln.startswith("AGENT_TOKEN=")]
+        new_lines.append(f"AGENT_TOKEN={token}")
+        content = "\n".join(new_lines) + "\n"
+
+        # Ensure parent directory exists (e.g., first run in a new location)
+        _ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _ENV_FILE.write_text(content, encoding="utf-8")
+
+        logger.info("[ENROLL] Token saved successfully → %s", _ENV_FILE)
+
+    except PermissionError:
+        logger.error(
+            "[ENROLL] PERMISSION DENIED writing to %s\n"
+            "  ► On Linux run: chmod 644 %s  (or run agent as the file owner)\n"
+            "  ► Token NOT saved — next restart will re-enroll!",
+            _ENV_FILE, _ENV_FILE,
+        )
+    except OSError as exc:
+        logger.error(
+            "[ENROLL] OS error writing token to %s: %s\n"
+            "  ► Token NOT saved — next restart will re-enroll!",
+            _ENV_FILE, exc,
+        )
