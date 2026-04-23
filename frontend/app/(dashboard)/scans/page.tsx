@@ -269,16 +269,16 @@ export default function ScansPage() {
 
   // ── Level 1: Agent summary table ──────────────────────────────────────────
   if (viewMode === "agents") {
-    const totalFail = agents.reduce((s, a) => s + a.fail_count, 0);
+    const failedMachines = agents.filter(a => a.fail_count > 0).length;
+    const passedMachines = agents.filter(a => a.fail_count === 0 && a.total_results > 0).length;
     return (
       <div>
         {header}
         {toastBanner}
-        <div className="grid grid-cols-3 gap-4 mb-6">
+        <div className="grid grid-cols-2 gap-4 mb-6">
           {[
-            { label: "Enrolled Agents", value: agents.length, color: "text-blue-400" },
-            { label: "Total FAIL Findings", value: totalFail, color: "text-red-400" },
-            { label: "Online Now", value: agents.filter(a => a.agent_status === "Online").length, color: "text-green-400" },
+            { label: "Failed Machines", value: failedMachines, color: "text-red-400" },
+            { label: "Passed Machines", value: passedMachines, color: "text-green-400" },
           ].map(({ label, value, color }) => (
             <div key={label} className="card flex flex-col justify-center items-center">
               <p className={`text-4xl font-bold ${color}`}>{value}</p>
