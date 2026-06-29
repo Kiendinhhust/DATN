@@ -72,6 +72,29 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    # ── Request size limit ─────────────────────────────────────────────────────
+    # Reject oversized payloads early (before body is buffered/parsed) based on
+    # the declared Content-Length. Protects the SCA/inventory ingest endpoints.
+    @app.middleware("http")
+    async def limit_request_size(request: Request, call_next):
+        content_length = request.headers.get("content-length")
+        if content_length and int(content_length) > settings.MAX_CONTENT_LENGTH:
+            logger.warning(
+                "413 Payload too large on %s %s: %s bytes (limit %s)",
+                request.method, request.url.path,
+                content_length, settings.MAX_CONTENT_LENGTH,
+            )
+            return JSONResponse(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                content={
+                    "detail": (
+                        f"Payload exceeds the {settings.MAX_CONTENT_LENGTH} byte "
+                        "limit."
+                    )
+                },
+            )
+        return await call_next(request)
+
     # ── RequestValidationError handler ────────────────────────────────────────
     # FastAPI returns 422 silently when Pydantic rejects a request body.
     # This handler logs the full detail so the cause is visible in server output,

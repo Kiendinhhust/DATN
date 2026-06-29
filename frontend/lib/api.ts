@@ -93,6 +93,29 @@ export interface ScanResult {
   scan_date: string;
 }
 
+/** One installed package from an agent's Software Inventory */
+export interface InstalledSoftware {
+  software_id: string;
+  agent_id: string;
+  name: string;
+  version: string;
+  vendor: string | null;
+  architecture: string | null;
+  source: string;
+  os_type: string;
+  collected_at: string | null;
+  last_seen: string;
+}
+
+/** Summary returned after triggering a scan/inventory sync */
+export interface ScanSubmitResponse {
+  received: number;
+  processed?: number;
+  upserted?: number;
+  findings?: number;
+  message?: string;
+}
+
 export interface RemediationJob {
   job_id: string;
   agent_id: string;
@@ -159,6 +182,29 @@ export const scansApi = {
   policies: () => api.get<Policy[]>("/api/v1/scans/policies"),
   cveDatabase: (software?: string) =>
     api.get("/api/v1/scans/cve-database", { params: software ? { software } : {} }),
+};
+
+export const inventoryApi = {
+  /** Installed-software inventory for one agent (optionally name-filtered) */
+  agentSoftware: (agentId: string, q?: string) =>
+    api.get<InstalledSoftware[]>(`/api/v1/agents/${agentId}/software`, {
+      params: q ? { q } : {},
+    }),
+  /** System-wide software search across all agents */
+  search: (q?: string, os_type?: string) =>
+    api.get<(InstalledSoftware & { hostname: string })[]>(
+      "/api/v1/software/search",
+      { params: { ...(q && { q }), ...(os_type && { os_type }) } }
+    ),
+};
+
+export const cveApi = {
+  /** Trigger an inventory-driven CVE scan for one agent (admin) */
+  trigger: (agentId: string) =>
+    api.post<ScanSubmitResponse>(`/api/v1/scans/cve/${agentId}`),
+  /** Detected CVE findings for one agent */
+  results: (agentId: string) =>
+    api.get<ScanResult[]>(`/api/v1/agents/${agentId}/cve-results`),
 };
 
 export const remediationApi = {

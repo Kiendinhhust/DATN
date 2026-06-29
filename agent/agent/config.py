@@ -62,7 +62,23 @@ class AgentConfig:
     OS_TYPE: str = "Windows" if platform.system() == "Windows" else "Linux"
     OS_VERSION: str = platform.platform()
 
-    # ── Hardware UUID (deterministic, based on MAC + CPU info) ────────────────
+    # ── Hardware fingerprint (deterministic, based on MAC + CPU info) ─────────
+    @staticmethod
+    def _hardware_fingerprint() -> bytes:
+        """Raw fingerprint material: MAC address + CPU/processor string."""
+        mac = hex(uuid.getnode()).encode()
+        cpu = platform.processor().encode() or b"unknown-cpu"
+        return mac + b":" + cpu
+
+    @staticmethod
+    def get_fingerprint_hash() -> str:
+        """
+        Full SHA-256 hex digest of the hardware fingerprint (MAC + CPU ID).
+        Sent to the server on enrollment so a re-installed OS maps back to the
+        same agent_id instead of creating a duplicate record.
+        """
+        return hashlib.sha256(AgentConfig._hardware_fingerprint()).hexdigest()
+
     @staticmethod
     def get_machine_uuid() -> uuid.UUID:
         """
@@ -70,10 +86,7 @@ class AgentConfig:
         Uses MAC address + processor string to survive reboots.
         Non-root friendly — no kernel access needed.
         """
-        mac = hex(uuid.getnode()).encode()
-        cpu = platform.processor().encode() or b"unknown-cpu"
-        fingerprint = mac + b":" + cpu
-        digest = hashlib.sha256(fingerprint).hexdigest()
+        digest = hashlib.sha256(AgentConfig._hardware_fingerprint()).hexdigest()
         # Convert first 32 hex chars to a valid UUID
         return uuid.UUID(digest[:32])
 

@@ -24,6 +24,13 @@ class Agent(Base):
         default=uuid.uuid4,
         comment="Hardware-derived UUID (MAC+CPU hash) from the agent",
     )
+    fingerprint_hash: Mapped[str] = mapped_column(
+        String(64),
+        nullable=True,
+        unique=True,
+        index=True,
+        comment="SHA-256 of MAC+CPU ID; maps a re-installed OS back to this agent",
+    )
     hostname: Mapped[str] = mapped_column(String(255), nullable=False)
     ip_address: Mapped[str] = mapped_column(String(45), nullable=False)
     os_type: Mapped[str] = mapped_column(
@@ -61,6 +68,9 @@ class Agent(Base):
     )
     audit_logs: Mapped[list["AuditLog"]] = relationship(  # noqa: F821
         back_populates="agent"
+    )
+    installed_software: Mapped[list["InstalledSoftware"]] = relationship(  # noqa: F821
+        back_populates="agent", cascade="all, delete-orphan"
     )
 
     def __repr__(self) -> str:

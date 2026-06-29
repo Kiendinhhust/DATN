@@ -21,8 +21,10 @@ import httpx
 from agent.config import config, AgentConfig
 from agent.service.enrollment import enroll
 from agent.service.heartbeat import send_heartbeat
+from agent.service.policy import fetch_active_policies
 from agent.service.remediation import poll_and_execute
-from agent.collector import sca_collector, cve_collector
+from agent.service.state import get_agent_id
+from agent.collector import sca_collector, software_collector
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,12 +42,22 @@ def _signal_handler(sig, frame):
     _running = False
 
 
+def _resolve_agent_id() -> str:
+    """Server-authoritative id (persisted at enrollment) or hardware fallback."""
+    return get_agent_id() or str(AgentConfig.get_machine_uuid())
+
+
 def _submit_sca(token: str) -> None:
-    configs = sca_collector.collect()
+    # Policy-driven: the server tells the agent what to collect.
+    policies = fetch_active_policies(token)
+    if not policies:
+        logger.info("SCA: no active policies returned by server; skipping.")
+        return
+    configs = sca_collector.collect_for_policies(policies)
     if not configs:
         return
     payload = {
-        "agent_id": str(AgentConfig.get_machine_uuid()),
+        "agent_id": _resolve_agent_id(),
         "os_target": config.OS_TYPE,
         "configs_collected": configs,
     }
@@ -78,33 +90,36 @@ def _submit_sca(token: str) -> None:
             )
 
 
-def _submit_cve(token: str) -> None:
-    packages = cve_collector.collect()
+def _submit_inventory(token: str) -> None:
+    # Server-side CVE matching now runs off the stored inventory, so the agent
+    # only ships its installed-software list to /inventory/software.
+    packages = software_collector.collect()
     if not packages:
         return
     payload = {
-        "agent_id": str(AgentConfig.get_machine_uuid()),
-        "installed_software": packages,
+        "agent_id": _resolve_agent_id(),
+        "software": packages,
     }
     # DEBUG: log first 5 packages as a sanity check
     if logger.isEnabledFor(logging.DEBUG):
         logger.debug(
-            "CVE payload — agent_id=%s  total_packages=%d  sample=%s",
+            "Inventory payload — agent_id=%s  total_packages=%d  sample=%s",
             payload["agent_id"], len(packages), packages[:5],
         )
     with httpx.Client(base_url=config.SERVER_URL, timeout=30.0, verify=config.VERIFY_TLS) as c:
-        r = c.post("/api/v1/scans/cve/results",
+        r = c.post("/api/v1/inventory/software",
                    headers={"Authorization": f"Bearer {token}"},
                    json=payload)
         if r.status_code == 200:
             body = r.json()
             logger.info(
-                "CVE submitted: 200 OK  findings=%s",
-                body.get("findings", "?"),
+                "Inventory submitted: 200 OK  received=%s  upserted=%s",
+                body.get("received", "?"),
+                body.get("upserted", "?"),
             )
         else:
             logger.error(
-                "CVE submit FAILED: HTTP %s\n  Response: %s",
+                "Inventory submit FAILED: HTTP %s\n  Response: %s",
                 r.status_code, r.text[:500],
             )
 
@@ -143,8 +158,8 @@ def main() -> None:
 
         if now - last_scan >= config.SCAN_INTERVAL_SECONDS:
             logger.info("Starting scan cycle...")
-            _submit_sca(token)
-            _submit_cve(token)
+            _submit_inventory(token)   # ship inventory → server-side CVE matching
+            _submit_sca(token)         # policy-driven SCA collection
             last_scan = now
 
         if now - last_remediation_poll >= config.REMEDIATION_POLL_SECONDS:

@@ -21,6 +21,7 @@ import time
 import httpx
 
 from agent.config import config, AgentConfig, _env_path as _ENV_FILE
+from agent.service.state import load_state, save_state
 
 logger = logging.getLogger(__name__)
 
@@ -45,19 +46,30 @@ def enroll() -> str:
     Returns the agent JWT token on success.
     Raises RuntimeError after all retries are exhausted.
     """
-    machine_uuid = AgentConfig.get_machine_uuid()
     hostname = AgentConfig.get_hostname()
     ip = get_primary_ip()
+    fingerprint_hash = AgentConfig.get_fingerprint_hash()
+
+    # Identity resolution: prefer a previously persisted agent_id (survives
+    # restarts); otherwise derive a deterministic UUID from the hardware.
+    state = load_state()
+    if state:
+        agent_uuid = state["agent_id"]
+    else:
+        agent_uuid = str(AgentConfig.get_machine_uuid())
+        logger.info("AGENT_ID_CREATED agent_id=%s fingerprint=%s",
+                    agent_uuid, fingerprint_hash[:16])
 
     payload = {
-        "uuid": str(machine_uuid),
+        "uuid": agent_uuid,
         "hostname": hostname,
         "ip_address": ip,
         "os_type": config.OS_TYPE,
         "os_version": config.OS_VERSION,
+        "fingerprint_hash": fingerprint_hash,
     }
 
-    logger.info("Enrolling agent: UUID=%s, hostname=%s", machine_uuid, hostname)
+    logger.info("Enrolling agent: UUID=%s, hostname=%s", agent_uuid, hostname)
     logger.info("[ENROLL] Connecting to base_url=%s", config.SERVER_URL)
 
     tls_config: dict = {}
@@ -97,8 +109,13 @@ def enroll() -> str:
             # 2xx success path
             data = response.json()
             token: str = data["token"]
+            server_agent_id = str(data["agent_id"])
             _persist_token(token)
-            logger.info("Enrollment successful. Agent ID: %s", data["agent_id"])
+            # Persist the SERVER-authoritative agent_id so re-enrollment after an
+            # OS re-install resolves back to the same record via fingerprint_hash.
+            save_state(server_agent_id, fingerprint_hash, config.SERVER_URL)
+            logger.info("AGENT_REGISTERED agent_id=%s hostname=%s",
+                        server_agent_id, hostname)
             return token
 
         except (httpx.ConnectError, httpx.ReadTimeout, httpx.WriteTimeout) as exc:

@@ -50,5 +50,8 @@ class Settings(BaseSettings):
     # ── Worker Pool ────────────────────────────────────
     SCAN_WORKER_CONCURRENCY: int = 20              # async scan processing slots
 
+    # ── Payload limits ─────────────────────────────────
+    MAX_CONTENT_LENGTH: int = 10 * 1024 * 1024     # 10 MB → HTTP 413 above this
+
 
 settings = Settings()

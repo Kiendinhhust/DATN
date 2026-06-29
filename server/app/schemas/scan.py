@@ -8,10 +8,14 @@ from pydantic import BaseModel, Field
 
 # ── SCA submission ─────────────────────────────────────────────────────────────
 class RawConfigItem(BaseModel):
-    """One config file collected from the target machine."""
+    """One config file/command output collected from the target machine."""
 
     file_path: str
-    raw_content: str
+    raw_content: str = ""
+    error: Optional[str] = Field(
+        None,
+        description="Collection error code, e.g. FILE_TOO_LARGE / READ_ERROR",
+    )
 
 
 class SCAScanRequest(BaseModel):
@@ -106,11 +110,26 @@ class PolicyOut(BaseModel):
     name: str
     description: Optional[str]
     os_target: str
+    check_type: str = "file"
     config_file_path: Optional[str]
     regex_pattern: str
     remediation_cmd: Optional[str] = None   # ← exposed for Info popover in Dashboard
     is_active: bool
     created_at: datetime
+
+
+# ── Active policy (pushed to agent for policy-driven collection) ───────────────
+class PolicyActiveOut(BaseModel):
+    """Minimal rule set the agent needs to perform collection."""
+
+    model_config = {"from_attributes": True}
+
+    policy_id: uuid.UUID
+    name: str
+    os_target: str
+    check_type: str = "file"
+    config_file_path: Optional[str]
+    regex_pattern: str
 
 
 # ── CVE schema (read) ──────────────────────────────────────────────────────────

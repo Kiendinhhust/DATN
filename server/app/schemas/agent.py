@@ -15,6 +15,11 @@ class AgentRegisterRequest(BaseModel):
     ip_address: str = Field(..., description="Agent's primary IP address")
     os_type: Literal["Linux", "Windows"]
     os_version: str = Field(..., max_length=255)
+    fingerprint_hash: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="SHA-256 of MAC+CPU ID for idempotent re-enrollment",
+    )
 
 
 class AgentRegisterResponse(BaseModel):

@@ -1,5 +1,6 @@
 "use client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { agentsApi, Agent } from "@/lib/api";
 import { Monitor, RefreshCw, Trash2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -80,7 +81,14 @@ export default function AgentsPage() {
               </tr>
             ) : data?.items.map((agent) => (
               <tr key={agent.agent_id} className="border-b border-slate-700/50 hover:bg-slate-700/30 transition">
-                <td className="px-4 py-3 font-mono text-white">{agent.hostname}</td>
+                <td className="px-4 py-3 font-mono">
+                  <Link
+                    href={`/agents/${agent.agent_id}`}
+                    className="text-blue-400 hover:text-blue-300 hover:underline"
+                  >
+                    {agent.hostname}
+                  </Link>
+                </td>
                 <td className="px-4 py-3 text-slate-300">{agent.ip_address}</td>
                 <td className="px-4 py-3 text-slate-300">{agent.os_type}</td>
                 <td className="px-4 py-3"><StatusBadge status={agent.status} /></td>

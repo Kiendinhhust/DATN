@@ -30,11 +30,19 @@ class Policy(Base):
         default="Any",
         index=True,
     )
-    # SCA Engine: file path to inspect
+    # SCA collection strategy on the agent side
+    check_type: Mapped[str] = mapped_column(
+        Enum("file", "command", "registry", name="policy_check_type_enum"),
+        nullable=False,
+        default="file",
+        comment="How the agent collects data: read file | run command | read registry",
+    )
+    # SCA Engine: file path / registry path / command target to inspect.
+    # Also used as the lookup key when correlating agent-collected content.
     config_file_path: Mapped[str] = mapped_column(
         String(512),
         nullable=True,
-        comment="Absolute path to the config file on the target OS",
+        comment="File path, registry path, or command depending on check_type",
     )
     # SCA Engine: Python-compatible regex; PASS if match found, FAIL otherwise
     regex_pattern: Mapped[str] = mapped_column(

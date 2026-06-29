@@ -16,7 +16,7 @@ pre-releases, epochs, and local version labels correctly.
 """
 import uuid
 from datetime import datetime, timezone
-from typing import List
+from typing import List, Optional
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
@@ -24,8 +24,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.cve import CVEEntry
+from app.models.installed_software import InstalledSoftware
 from app.models.scan_result import ScanResult
-from app.schemas.scan import CVEScanRequest, InstalledSoftware, ScanSubmitResponse
+from app.schemas.scan import CVEScanRequest, InstalledSoftware as InstalledSoftwareSchema, ScanSubmitResponse
+from app.services.cve_adapters import BaseCVEAdapter, get_default_adapter
 
 
 async def run_cve_engine(
@@ -122,4 +124,82 @@ def _build_result(
         status=status,
         details=details,
         scan_date=datetime.now(timezone.utc),
+    )
+
+
+async def run_cve_scan_from_inventory(
+    agent_id: uuid.UUID,
+    db: AsyncSession,
+    adapter: Optional[BaseCVEAdapter] = None,
+) -> ScanSubmitResponse:
+    """
+    Server-side CVE scan triggered for an agent (UC02).
+
+    Reads the agent's latest stored Software Inventory and matches each package
+    against CVE records supplied by `adapter` (defaults to LocalDemoCveAdapter).
+    Only vulnerable matches (FAIL) are persisted to keep the result set focused.
+    """
+    adapter = adapter or get_default_adapter()
+
+    stmt = select(InstalledSoftware).where(
+        InstalledSoftware.agent_id == agent_id
+    )
+    inventory: List[InstalledSoftware] = list(
+        (await db.execute(stmt)).scalars().all()
+    )
+
+    findings = 0
+    processed = 0
+    scan_results: List[ScanResult] = []
+
+    for sw in inventory:
+        cve_entries = await adapter.get_cve_entries(sw.name, db)
+        if not cve_entries:
+            continue
+        processed += 1
+
+        try:
+            installed_ver = Version(sw.version)
+        except InvalidVersion:
+            continue  # non-parsable versions are skipped for inventory scans
+
+        for cve in cve_entries:
+            try:
+                spec = SpecifierSet(cve.vulnerable_version_range, prereleases=True)
+            except InvalidSpecifier:
+                continue
+            if installed_ver not in spec:
+                continue
+
+            findings += 1
+            scan_results.append(
+                _build_result(
+                    agent_id=agent_id,
+                    cve_id=cve.cve_id,
+                    status="FAIL",
+                    details={
+                        "software": sw.name,
+                        "installed_version": sw.version,
+                        "vulnerable_range": cve.vulnerable_version_range,
+                        "fixed_version": cve.fixed_version,
+                        "cvss_score": cve.cvss_score,
+                        "severity": cve.severity,
+                        "description": cve.description,
+                        "recommendation": (
+                            f"Upgrade {sw.name} to {cve.fixed_version} or later"
+                            if cve.fixed_version
+                            else f"Patch or remove vulnerable {sw.name}"
+                        ),
+                    },
+                )
+            )
+
+    if scan_results:
+        db.add_all(scan_results)
+        await db.flush()
+
+    return ScanSubmitResponse(
+        received=len(inventory),
+        processed=processed,
+        findings=findings,
     )

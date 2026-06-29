@@ -8,6 +8,7 @@ import hashlib
 import uuid
 from datetime import datetime, timezone
 
+import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +17,8 @@ from app.core.security import create_agent_token
 from app.models.agent import Agent
 from app.schemas.agent import AgentRegisterRequest, AgentRegisterResponse
 
+log = structlog.get_logger(__name__)
+
 
 async def enroll_agent(
     request: AgentRegisterRequest,
@@ -23,38 +26,60 @@ async def enroll_agent(
 ) -> AgentRegisterResponse:
     """
     Idempotent enrollment:
-    - If agent UUID already exists → re-issue token, update metadata
-    - Else → create new Agent row
+    - Resolve the agent by agent_id first (fast path / known device).
+    - If not found, fall back to fingerprint_hash so a re-installed OS maps
+      back to its ORIGINAL agent_id instead of creating a duplicate record.
+    - Otherwise → create a new Agent row.
     """
+    # ── 1. Primary lookup by agent_id ──────────────────────────────────────────
     stmt = select(Agent).where(Agent.agent_id == request.uuid)
-    result = await db.execute(stmt)
-    agent: Agent | None = result.scalar_one_or_none()
+    agent: Agent | None = (await db.execute(stmt)).scalar_one_or_none()
 
-    token = create_agent_token(str(request.uuid))
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    # ── 2. Fallback lookup by hardware fingerprint ─────────────────────────────
+    if agent is None and request.fingerprint_hash:
+        stmt = select(Agent).where(
+            Agent.fingerprint_hash == request.fingerprint_hash
+        )
+        agent = (await db.execute(stmt)).scalar_one_or_none()
+        if agent is not None:
+            log.info(
+                "AGENT_ID_LOADED",
+                agent_id=str(agent.agent_id),
+                matched_by="fingerprint_hash",
+            )
 
     if agent is None:
+        # ── 3. New device — create record using the agent-supplied UUID ─────────
         agent = Agent(
             agent_id=request.uuid,
+            fingerprint_hash=request.fingerprint_hash,
             hostname=request.hostname,
             ip_address=request.ip_address,
             os_type=request.os_type,
             os_version=request.os_version,
             status="Online",
             last_seen=datetime.now(timezone.utc),
-            token_hash=token_hash,
         )
         db.add(agent)
+        await db.flush()
+        log.info("AGENT_ID_CREATED", agent_id=str(agent.agent_id))
     else:
-        # Re-enrollment: refresh metadata
+        # ── 4. Re-enrollment: refresh metadata, keep the original agent_id ──────
         agent.hostname = request.hostname
         agent.ip_address = request.ip_address
         agent.os_version = request.os_version
         agent.status = "Online"
         agent.last_seen = datetime.now(timezone.utc)
-        agent.token_hash = token_hash
+        if request.fingerprint_hash and not agent.fingerprint_hash:
+            agent.fingerprint_hash = request.fingerprint_hash
+
+    # Token subject must be the AUTHORITATIVE agent_id resolved above.
+    token = create_agent_token(str(agent.agent_id))
+    agent.token_hash = hashlib.sha256(token.encode()).hexdigest()
 
     await db.flush()
+    log.info("AGENT_REGISTERED", agent_id=str(agent.agent_id),
+             hostname=agent.hostname)
 
     return AgentRegisterResponse(agent_id=agent.agent_id, token=token)
 

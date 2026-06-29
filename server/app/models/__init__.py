@@ -6,6 +6,7 @@ from app.models.cve import CVEEntry
 from app.models.scan_result import ScanResult
 from app.models.remediation_job import RemediationJob
 from app.models.audit_log import AuditLog
+from app.models.installed_software import InstalledSoftware
 
 __all__ = [
     "Agent",
@@ -15,4 +16,5 @@ __all__ = [
     "ScanResult",
     "RemediationJob",
     "AuditLog",
+    "InstalledSoftware",
 ]

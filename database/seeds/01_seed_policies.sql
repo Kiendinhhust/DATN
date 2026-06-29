@@ -93,16 +93,16 @@ VALUES
 
 -- PASS-001: Số ngày tối đa mật khẩu có hiệu lực <= 90
 -- PASS khi: PASS_MAX_DAYS là số nguyên từ 1 đến 90
-(
-  gen_random_uuid(),
-  'PASS-001: PASS_MAX_DAYS <= 90',
-  'CIS Benchmark v8 5.4.1.1 — Mật khẩu phải hết hạn trong vòng 90 ngày để hạn chế sử dụng lâu dài.',
-  'Linux',
-  '/etc/login.defs',
-  '^PASS_MAX_DAYS\s+([1-9]|[1-8][0-9]|90)\s*$',
-  'sed -i ''s/^PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/'' /etc/login.defs',
-  true
-),
+-- (
+--   gen_random_uuid(),
+--   'PASS-001: PASS_MAX_DAYS <= 90',
+--   'CIS Benchmark v8 5.4.1.1 — Mật khẩu phải hết hạn trong vòng 90 ngày để hạn chế sử dụng lâu dài.',
+--   'Linux',
+--   '/etc/login.defs',
+--   '^PASS_MAX_DAYS\s+([1-9]|[1-8][0-9]|90)\s*$',
+--   'sed -i ''s/^PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/'' /etc/login.defs',
+--   true
+-- ),
 
 -- PASS-002: Số ngày tối thiểu giữa 2 lần đổi mật khẩu >= 7
 -- PASS khi: PASS_MIN_DAYS >= 7
@@ -175,4 +175,11 @@ VALUES
   '^\*\s+hard\s+core\s+0\s*$',
   'grep -q ''^\* hard core 0'' /etc/security/limits.conf || echo ''* hard core 0'' >> /etc/security/limits.conf',
   true
-);
+)
+-- ON CONFLICT (name) DO UPDATE SET
+--   description      = EXCLUDED.description,
+--   os_target        = EXCLUDED.os_target,
+--   config_file_path = EXCLUDED.config_file_path,
+--   regex_pattern    = EXCLUDED.regex_pattern,
+--   remediation_cmd  = EXCLUDED.remediation_cmd,
+--   is_active        = EXCLUDED.is_active;

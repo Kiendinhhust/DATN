@@ -48,10 +48,8 @@ async def run_sca_engine(
             message="No active policies for this OS target",
         )
 
-    # ── 2. Build config lookup: path → raw_content ─────────────────────────────
-    config_map = {
-        item.file_path: item.raw_content for item in request.configs_collected
-    }
+    # ── 2. Build config lookup: path → collected item ──────────────────────────
+    config_map = {item.file_path: item for item in request.configs_collected}
 
     # ── 3. Apply each policy via Regex Matching ────────────────────────────────
     scan_results: List[ScanResult] = []
@@ -59,9 +57,27 @@ async def run_sca_engine(
 
     for policy in policies:
         # Skip if the required config file was not collected
-        raw = config_map.get(policy.config_file_path)
-        if raw is None:
+        item = config_map.get(policy.config_file_path)
+        if item is None:
             continue
+
+        # Agent reported a collection error (e.g. file exceeded size limit)
+        if item.error:
+            scan_results.append(
+                _build_result(
+                    agent_id=request.agent_id,
+                    policy=policy,
+                    status="ERROR",
+                    details={
+                        "error": item.error,
+                        "file_path": policy.config_file_path,
+                    },
+                )
+            )
+            findings += 1
+            continue
+
+        raw = item.raw_content
 
         try:
             matched = bool(re.search(policy.regex_pattern, raw, re.MULTILINE))
